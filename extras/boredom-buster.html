@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boredom Buster – Confetti Playground</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #0f1226; color: #e6e8ff; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, Apple Color Emoji, Segoe UI Emoji; }
+    #c { position: fixed; inset: 0; display: block; }
+    .ui { position: fixed; left: 12px; bottom: 12px; background: rgba(10,12,28,0.6); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(6px); box-shadow: 0 8px 30px rgba(0,0,0,0.3); }
+    .ui h1 { margin: 0 0 6px; font-size: 14px; letter-spacing: 0.4px; color: #b9c0ff; }
+    .ui .row { font-size: 12px; line-height: 1.5; opacity: 0.9; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); margin-right: 6px; font-size: 11px; color: #dfe3ff; }
+    .stats { position: fixed; right: 12px; bottom: 12px; font-size: 12px; opacity: 0.75; }
+    a { color: #9ecbff; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="ui">
+    <h1>Confetti Playground</h1>
+    <div class="row">Click or drag to spawn particles</div>
+    <div class="row"><span class="pill">Space</span> toggle gravity <span class="pill">T</span> trails <span class="pill">R</span> new palette <span class="pill">C</span> clear</div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <script>
+    // Utility helpers
+    const rand = (min, max) => Math.random() * (max - min) + min;
+    const choice = arr => arr[(Math.random() * arr.length) | 0];
+
+    // Color palettes
+    const palettes = [
+      ['#ff7a90','#ffd166','#06d6a0','#118ab2','#9d4edd'],
+      ['#f72585','#7209b7','#3a0ca3','#4361ee','#4cc9f0'],
+      ['#ff6b6b','#feca57','#54a0ff','#5f27cd','#10ac84'],
+      ['#f8f9fa','#e9ecef','#ced4da','#74c0fc','#5c7cfa'],
+      ['#ff9f1c','#2ec4b6','#e71d36','#011627','#ffbf69']
+    ];
+
+    const state = {
+      gravityOn: true,
+      gravity: { x: 0, y: 0.28 },
+      palette: choice(palettes),
+      trail: true,
+      particles: [],
+      last: performance.now(),
+      fps: 0
+    };
+
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const statsEl = document.getElementById('stats');
+
+    function resize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(innerWidth * dpr);
+      canvas.height = Math.floor(innerHeight * dpr);
+      canvas.style.width = innerWidth + 'px';
+      canvas.style.height = innerHeight + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    addEventListener('resize', resize);
+    resize();
+
+    class Particle {
+      constructor(x, y, speed, angle, size, color) {
+        this.x = x; this.y = y;
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+        this.size = size;
+        this.color = color;
+        this.life = rand(1.2, 2.4); // seconds
+        this.age = 0;
+        this.spin = rand(-6, 6);
+        this.rotation = rand(0, Math.PI * 2);
+        this.shape = Math.random() < 0.6 ? 'rect' : 'circle';
+      }
+      update(dt) {
+        if (state.gravityOn) { this.vx += state.gravity.x * dt; this.vy += state.gravity.y * dt; }
+        this.x += this.vx * 60 * dt;
+        this.y += this.vy * 60 * dt;
+        this.rotation += this.spin * dt;
+        this.age += dt;
+      }
+      draw(ctx) {
+        const t = 1 - Math.min(1, this.age / this.life);
+        ctx.globalAlpha = Math.max(0, t);
+        ctx.fillStyle = this.color;
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.rotation);
+        const s = this.size * (0.5 + 0.5 * t);
+        if (this.shape === 'rect') {
+          ctx.fillRect(-s/2, -s/2, s, s);
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, s/2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        ctx.globalAlpha = 1;
+      }
+      get dead() { return this.age >= this.life; }
+    }
+
+    function burst(x, y, power = 1, count = 80) {
+      for (let i = 0; i < count; i++) {
+        const ang = rand(-Math.PI, Math.PI);
+        const speed = rand(1, 4) * power;
+        const size = rand(6, 16);
+        const col = choice(state.palette);
+        state.particles.push(new Particle(x, y, speed, ang, size, col));
+      }
+    }
+
+    // Interaction
+    let pointerDown = false;
+    let lastEmit = 0;
+    function emitAt(x, y, force = 1) {
+      burst(x, y, force, 40);
+    }
+
+    canvas.addEventListener('mousedown', e => { pointerDown = true; emitAt(e.clientX, e.clientY, 1.2); lastEmit = performance.now(); });
+    addEventListener('mouseup', () => { pointerDown = false; });
+    canvas.addEventListener('mousemove', e => {
+      if (!pointerDown) return;
+      const now = performance.now();
+      if (now - lastEmit > 30) { emitAt(e.clientX, e.clientY, 0.9); lastEmit = now; }
+    });
+
+    // Touch
+    canvas.addEventListener('touchstart', e => {
+      const t = e.touches[0];
+      emitAt(t.clientX, t.clientY, 1.1);
+      pointerDown = true;
+      e.preventDefault();
+    }, { passive: false });
+    canvas.addEventListener('touchmove', e => {
+      if (!pointerDown) return;
+      const t = e.touches[0];
+      const now = performance.now();
+      if (now - lastEmit > 30) { emitAt(t.clientX, t.clientY, 0.9); lastEmit = now; }
+      e.preventDefault();
+    }, { passive: false });
+    addEventListener('touchend', () => { pointerDown = false; });
+
+    // Keyboard controls
+    addEventListener('keydown', e => {
+      if (e.code === 'Space') {
+        state.gravityOn = !state.gravityOn;
+      } else if (e.key.toLowerCase() === 't') {
+        state.trail = !state.trail;
+      } else if (e.key.toLowerCase() === 'r') {
+        state.palette = choice(palettes);
+      } else if (e.key.toLowerCase() === 'c') {
+        state.particles.length = 0;
+        ctx.clearRect(0, 0, innerWidth, innerHeight);
+      }
+    });
+
+    // Main loop
+    function loop(now) {
+      const dt = Math.min(0.033, (now - state.last) / 1000);
+      state.last = now;
+      state.fps = Math.round(1 / Math.max(1e-6, dt));
+
+      if (state.trail) {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(15,18,38,0.25)';
+        ctx.fillRect(0, 0, innerWidth, innerHeight);
+        ctx.globalCompositeOperation = 'lighter';
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = '#0f1226';
+        ctx.fillRect(0, 0, innerWidth, innerHeight);
+      }
+
+      // Update and draw
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.update(dt);
+        p.draw(ctx);
+        if (p.dead) state.particles.splice(i, 1);
+      }
+
+      statsEl.textContent = `${state.particles.length} particles • ${state.fps} fps • gravity ${state.gravityOn ? 'on' : 'off'} • trail ${state.trail ? 'on' : 'off'}`;
+
+      requestAnimationFrame(loop);
+    }
+
+    // Fire a starter burst
+    burst(innerWidth * 0.5, innerHeight * 0.4, 1.2, 120);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
