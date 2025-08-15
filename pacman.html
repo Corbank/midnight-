@@ -191,9 +191,18 @@
       return { tx, ty, c: (map[ty]?.[tx] ?? '#') };
     }
     function canMoveTo(x, y, dir, isPacman) {
-      const nx = x + dir.x * 0.5, ny = y + dir.y * 0.5; // look ahead half-tile
+      // Predict half a tile ahead. To reduce vertical (Y-axis) sticking when slightly off-center,
+      // snap the perpendicular axis to the nearest tile center before sampling the target tile.
+      let nx = x + dir.x * 0.5;
+      let ny = y + dir.y * 0.5;
+      if (dir.x !== 0) { // moving horizontally: lock Y to nearest center
+        ny = Math.round(y) + 0.5; // stay in corridor center
+      } else if (dir.y !== 0) { // moving vertically: lock X to nearest center
+        nx = Math.round(x) + 0.5;
+      }
+      // Wrap tunnels horizontally prior to flooring
+      if (nx < -1) nx = COLS - 1 + nx; else if (nx >= COLS + 1) nx = nx - COLS;
       let tx = Math.floor(nx), ty = Math.floor(ny);
-      // wrap tunnels
       if (tx < 0) tx = COLS - 1; else if (tx >= COLS) tx = 0;
       const ch = map[ty]?.[tx];
       if (ch === '#' || ch === undefined) return false;
@@ -254,8 +263,8 @@
       }
 
       // Turn at tile centers when requested direction is available
-      const atCenterX = Math.abs(pac.x - Math.round(pac.x)) < 0.15;
-      const atCenterY = Math.abs(pac.y - Math.round(pac.y)) < 0.15;
+      const atCenterX = Math.abs(pac.x - Math.round(pac.x)) < 0.20;
+      const atCenterY = Math.abs(pac.y - Math.round(pac.y)) < 0.20;
       if ((atCenterX && atCenterY) && (pac.want.x !== pac.dir.x || pac.want.y !== pac.dir.y) && canMoveTo(pac.x, pac.y, pac.want, true)) {
         pac.dir = { ...pac.want };
         // snap fully to center to ensure clean turn
